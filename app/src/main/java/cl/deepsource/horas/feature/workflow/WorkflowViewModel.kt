@@ -140,6 +140,9 @@ class WorkflowViewModel(
 
     /** [V5/TAREAS] Añadir tareas antes de iniciar; repositorio persiste la lista por proyecto. */
     fun addTask(projectId: String, name: String, duration: Int = 90, onSuccess: () -> Unit = {}) {
+        if (!RolePermissions.canManageAssignments(authRepository.currentUser.value)) {
+            message.value = "Solo supervisor o administrador puede crear tareas"; return
+        }
         viewModelScope.launch {
             repository.addProjectTask(projectId, name, duration)
                 .onSuccess { task -> form.value = form.value.copy(projectId = projectId, taskName = task.name); onSuccess() }
@@ -147,12 +150,34 @@ class WorkflowViewModel(
         }
     }
 
-    fun removeTask(id: String) = viewModelScope.launch {
-        repository.deleteProjectTask(id).onFailure { message.value = it.message }
+    fun removeTask(id: String) {
+        if (!RolePermissions.canManageAssignments(authRepository.currentUser.value)) {
+            message.value = "Solo supervisor o administrador puede eliminar tareas"; return
+        }
+        viewModelScope.launch {
+            repository.deleteProjectTask(id).onFailure { message.value = it.message }
+        }
     }
+
+    fun canManageCatalog() = RolePermissions.canManageAssignments(authRepository.currentUser.value)
+    fun canEditHours() = RolePermissions.canManageAssignments(authRepository.currentUser.value)
+    private fun confirmedEdit(allowed: Boolean, action: suspend () -> Result<Unit>) {
+        if (!allowed) { message.value = "No tienes permisos para esta operación"; return }
+        viewModelScope.launch {
+            action().onSuccess { message.value = "Cambio confirmado por Spring Boot" }
+                .onFailure { message.value = it.message ?: "No se pudo completar; comprueba la conexión" }
+        }
+    }
+    fun updateProject(id: String, name: String, description: String) = confirmedEdit(canManageCatalog()) { repository.updateProject(id, name, description) }
+    fun updateTask(id: String, name: String, minutes: Int) = confirmedEdit(canManageCatalog()) { repository.updateProjectTask(id, name, minutes) }
+    fun updateHours(id: String, minutes: Long, note: String) = confirmedEdit(canEditHours()) { repository.updateHours(id, minutes, note) }
+    fun removeHours(id: String) = confirmedEdit(canEditHours()) { repository.deleteHours(id) }
 
     // Iniciar: impide tareas duplicadas; los 90/120/240 min vienen del nivel.
     fun begin(onSuccess: () -> Unit) {
+        if (!RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            message.value = "Tu rol es solo lectura"; return
+        }
         val state = uiState.value
         val project = state.selectedProject ?: run { message.value = "Crea o selecciona un proyecto"; return }
         val fields = state.form
@@ -194,6 +219,9 @@ class WorkflowViewModel(
 
     // Guardar registro: añade el resumen al TimeLog y deja el cronómetro inactivo.
     fun saveFinished(onSuccess: (String) -> Unit) {
+        if (!RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            message.value = "Tu rol no permite registrar horas"; return
+        }
         val note = form.value.note.trim()
         if (note.length > 300) { message.value = "La descripción puede tener hasta 300 caracteres"; return }
         viewModelScope.launch {
@@ -210,6 +238,9 @@ class WorkflowViewModel(
 
     // Guardar manual: valida fecha y duración, sin pasar por un cronómetro.
     fun saveManual(onSuccess: (String) -> Unit) {
+        if (!RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            message.value = "Tu rol no permite registrar horas"; return
+        }
         val state = uiState.value
         val f = state.form
         val project = state.projects.firstOrNull { it.id == f.manualProjectId }

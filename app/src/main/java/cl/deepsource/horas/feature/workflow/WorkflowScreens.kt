@@ -111,6 +111,10 @@ import cl.deepsource.horas.core.ui.theme.DsSurface
 import cl.deepsource.horas.core.ui.theme.DsTextMuted
 import cl.deepsource.horas.core.ui.theme.DsTextPrimary
 import cl.deepsource.horas.core.ui.theme.DsViolet
+import cl.deepsource.horas.data.remote.RemoteApi
+import cl.deepsource.horas.domain.logic.HolidayRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import cl.deepsource.horas.domain.model.Project
 import cl.deepsource.horas.domain.model.TimeLog
 import cl.deepsource.horas.domain.model.WorkflowDefaults
@@ -209,7 +213,7 @@ fun WorkflowRoute(page: String, viewModel: WorkflowViewModel, onNavigate: (Strin
             Routes.DETAIL -> DetailPage(state, viewModel, onNavigate)
             Routes.MANAGER -> ManagerPage(state, viewModel, onNavigate)
             Routes.ASSIGNMENTS -> AssignmentsPage(state, onNavigate)
-            Routes.HISTORY -> HistoryPage(state, onNavigate)
+            Routes.HISTORY -> HistoryPage(state, viewModel, onNavigate)
             Routes.MANUAL -> ManualPage(state, viewModel, onNavigate)
             Routes.REPORT -> ReportPage(state, onNavigate)
             Routes.SETTINGS -> SettingsPage()
@@ -480,6 +484,33 @@ private fun RecordEvidencePicker(register: ((String) -> Unit) -> Unit) {
     }
 }
 
+/** [EFT] Consumo REAL de Roison desde Retrofit; cada cambio de fecha consulta la API pública. */
+@Composable
+private fun HolidayNotice(selectedDate: String) {
+    var requestNumber by remember(selectedDate) { mutableStateOf(0) }
+    var message by remember(selectedDate) { mutableStateOf("Consultando feriados de Chile...") }
+    var error by remember(selectedDate) { mutableStateOf(false) }
+    LaunchedEffect(selectedDate, requestNumber) {
+        if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(selectedDate)) {
+            message = "Elige una fecha válida"; return@LaunchedEffect
+        }
+        message = "Consultando API externa Roison..."
+        error = false
+        try {
+            val result = withContext(Dispatchers.IO) { RemoteApi.holidays.list() }
+            message = HolidayRules.message(selectedDate, result.data.map { it.date to it.title })
+        } catch (_: Exception) {
+            error = true
+            message = "Sin conexión a Roison. Puedes guardar las horas igualmente."
+        }
+    }
+    Panel {
+        Text("API externa · Feriados de Chile (Roison)", fontWeight = FontWeight.Bold, color = DsCyan)
+        Text(message, color = if (error) DsTextMuted else DsTextPrimary, fontSize = 12.sp)
+        if (error) OutlinedButton(onClick = { requestNumber++ }) { Text("Reintentar consulta") }
+    }
+}
+
 // Confirmación antes de persistir: calcula diferencia estimado - real.
 @Composable
 private fun FinishPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -> Unit) {
@@ -498,6 +529,7 @@ private fun FinishPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -
         modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Resumen de trabajo (opcional)") },
         isError = s.form.note.length > 300,
         supportingText = { if (s.form.note.length > 300) Text("Máximo 300 caracteres") })
+    HolidayNotice(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
     RecordEvidencePicker { evidenceSaver[0] = it }
     // Solo aquí termina el registro de forma definitiva.
     DsPrimaryButton("Guardar registro", { vm.saveFinished { id -> evidenceSaver[0](id); go(Routes.SAVED) } })
@@ -542,6 +574,7 @@ private fun DetailPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -
         KeyValue("Estado", "ACTIVO", DsSuccess)
         Text(project.name, color = DsTextPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         if (project.description.isNotBlank()) Text(project.description, color = DsTextMuted)
+        if (vm.canManageCatalog()) EditPairDialog("Editar proyecto", "Nombre", project.name, "Descripción", project.description) { a, b -> vm.updateProject(project.id, a, b) }
         Text("Avance de ejemplo (no calculado): ${(sampleProgress * 100).toInt()}%", color = DsTextMuted, fontSize = 11.sp)
         LinearProgressIndicator(progress = { sampleProgress }, modifier = Modifier.fillMaxWidth(), color = DsBlue)
     }
@@ -561,12 +594,13 @@ private fun DetailPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CheckCircle, null, tint = DsTextMuted, modifier = Modifier.size(17.dp))
                 Text("  ${task.name}", modifier = Modifier.weight(1f), color = DsTextPrimary, fontSize = 12.sp)
-                androidx.compose.material3.IconButton(onClick = { vm.removeTask(task.id) }) {
-                    Icon(Icons.Default.DeleteOutline, "Eliminar ${task.name}", tint = DsTextMuted)
+                if (vm.canManageCatalog()) {
+                    EditPairDialog("Editar", "Nombre de tarea", task.name, "Minutos estimados", task.estimateMinutes.toString()) { a, b -> vm.updateTask(task.id, a, b.toIntOrNull() ?: 0) }
+                    ConfirmDelete("Eliminar tarea") { vm.removeTask(task.id) }
                 }
             }
         }
-        AddTaskEditor(projectId = project.id, vm = vm)
+        if (vm.canManageCatalog()) AddTaskEditor(projectId = project.id, vm = vm)
     }
     DsPrimaryButton("Iniciar tarea de este proyecto", {
         vm.chooseProject(project.id)
@@ -577,7 +611,7 @@ private fun DetailPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -
 
 // Las horas están agrupadas por proyecto para que puedas revisar su detalle sin saturar la pantalla.
 @Composable
-private fun HistoryPage(s: WorkflowUiState, go: (String) -> Unit) {
+private fun HistoryPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -> Unit) {
     val context = LocalContext.current
     val evidenceStore = remember(context) { RecordEvidenceStore(context) }
     Heading("Historial", "Revisa tus horas por proyecto")
@@ -609,6 +643,12 @@ private fun HistoryPage(s: WorkflowUiState, go: (String) -> Unit) {
                             Text("${date(entry.timestampEpochMs)} · ${if (entry.source == "manual") "Registro manual" else "Cronómetro"}",
                                 color = DsTextMuted, fontSize = 11.sp)
                             if (entry.note.isNotBlank()) Text(entry.note, color = DsTextMuted, fontSize = 12.sp)
+                            if (vm.canEditHours()) {
+                                Row {
+                                    EditPairDialog("Editar horas", "Minutos", entry.durationMinutes.toString(), "Comentario", entry.note) { a, b -> vm.updateHours(entry.id, a.toLongOrNull() ?: 0, b) }
+                                    ConfirmDelete("Eliminar registro") { vm.removeHours(entry.id) }
+                                }
+                            }
                             val attachment = evidenceStore.get(entry.id)
                             if (attachment != null) TextButton(onClick = { evidenceStore.open(entry.id) }) { Text("📎 ${attachment.name}") }
                         }
@@ -656,6 +696,7 @@ private fun ManualPage(s: WorkflowUiState, vm: WorkflowViewModel, go: (String) -
         Text("  ${f.manualDate}  ·  Elegir en calendario")
     }
     if (dateError) Text("Selecciona una fecha válida que no sea futura", color = Color(0xFFFF627A), fontSize = 12.sp)
+    HolidayNotice(f.manualDate)
 
     val hours = f.manualHours.toIntOrNull()
     val minutes = f.manualMinutes.toIntOrNull()
@@ -915,4 +956,25 @@ private fun SettingsPage() {
         Text("La prueba rápida de 15 segundos se mantiene disponible en Iniciar tarea.",
             color = DsTextMuted, fontSize = 12.sp)
     }
+}
+
+@Composable
+private fun EditPairDialog(title: String, firstLabel: String, firstValue: String, secondLabel: String, secondValue: String, save: (String, String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var a by remember { mutableStateOf(firstValue) }
+    var b by remember { mutableStateOf(secondValue) }
+    TextButton(onClick = { a = firstValue; b = secondValue; open = true }) { Text(title) }
+    if (open) androidx.compose.material3.AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(a, { a = it }, label = { Text(firstLabel) }, singleLine = true)
+            OutlinedTextField(b, { b = it }, label = { Text(secondLabel) })
+            Text("Se requiere conexión a los microservicios.")
+        }
+    }, confirmButton = { TextButton(onClick = { open = false; save(a, b) }) { Text("Guardar") } }, dismissButton = { TextButton(onClick = { open = false }) { Text("Cancelar") } })
+}
+@Composable
+private fun ConfirmDelete(title: String, action: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text("Eliminar") }
+    if (open) androidx.compose.material3.AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text("¿Confirmas la eliminación? No se puede deshacer.") }, confirmButton = { TextButton(onClick = { open = false; action() }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { open = false }) { Text("Cancelar") } })
 }

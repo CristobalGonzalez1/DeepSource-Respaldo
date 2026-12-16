@@ -22,6 +22,7 @@
         android:allowBackup="true"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.DeepSourceHoras">
@@ -64,6 +65,9 @@
             android:exported="true" />
         <!-- Formulario de teclado para nuevas tareas desde pantalla de inicio. -->
         <activity android:name=".widget.WidgetNewTaskActivity"
+            android:exported="false" android:theme="@style/Theme.DeepSourceHoras" />
+
+        <activity android:name=".widget.WidgetQuickSelectorActivity"
             android:exported="false" android:theme="@style/Theme.DeepSourceHoras" />
 
         <activity android:name=".widget.WidgetManualEntryActivity"

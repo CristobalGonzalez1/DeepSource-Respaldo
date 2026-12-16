@@ -43,7 +43,7 @@ fun AppNavHost(
         when {
             savedUser == null -> Routes.LOGIN
             externalRoute in setOf(Routes.ALERT, Routes.RUNNING, Routes.HOME, Routes.FINISH) -> externalRoute!!
-            savedUser.role == UserRole.ADMIN -> Routes.MANAGER
+            RolePermissions.canManageAssignments(savedUser) -> Routes.MANAGER
             else -> Routes.HOME
         }
     }
@@ -66,7 +66,7 @@ fun AppNavHost(
                     // V8: la cuenta ADMIN entra directamente a su panel; NORMAL conserva Inicio.
                     val entry = when {
                         externalRoute in setOf(Routes.ALERT, Routes.RUNNING, Routes.HOME, Routes.FINISH) -> externalRoute!!
-                        authRepository.currentUser.value?.role == UserRole.ADMIN -> Routes.MANAGER
+                        RolePermissions.canManageAssignments(authRepository.currentUser.value) -> Routes.MANAGER
                         else -> Routes.HOME
                     }
                     navController.navigate(entry) {

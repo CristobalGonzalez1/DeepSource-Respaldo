@@ -8,3 +8,33 @@
 /captures
 .externalNativeBuild
 .cxx
+
+# No publicar claves privadas ni contraseñas de firma
+*.jks
+*.keystore
+keystore.properties
+
+# Archivos generados por Android Studio, builds locales y secretos
+.gradle/
+.idea/
+.kotlin/
+**/build/
+**/target/
+**/data/*.mv.db
+**/data/*.trace.db
+/app/debug/
+/app/release/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.env
+.env.*
+!*.env.example
+local.properties
+keystore.properties
+/captures/

@@ -18,7 +18,7 @@ class AppContainer(val context: Context) {
     val authRepository: AuthRepository = FakeAuthRepository(context)
 
     // Este repositorio sí persiste datos del dispositivo usando SharedPreferences.
-    val projectRepository: ProjectRepository = LocalProjectRepository(context)
+    val projectRepository: ProjectRepository = LocalProjectRepository(context, authRepository)
 
     // Adaptador a Google Credential Manager; necesita el ID web configurado en Gradle.
     val googleAuthClient: GoogleAuthClient =

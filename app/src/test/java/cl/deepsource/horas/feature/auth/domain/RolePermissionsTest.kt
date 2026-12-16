@@ -4,15 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RolePermissionsTest {
-    private fun user(role: UserRole) = User("id", "Usuario", "usuario@ejemplo.cl", role = role)
-    private fun adminCanAssign() = assertTrue(RolePermissions.canManageAssignments(user(UserRole.ADMIN)))
-    private fun regularUserCannotAssign() = assertFalse(RolePermissions.canManageAssignments(user(UserRole.NORMAL)))
-    private fun anonymousCannotAssign() = assertFalse(RolePermissions.canManageAssignments(null))
+    private fun user(role: UserRole) = User("id", "Test", "test@example.cl", role = role)
 
-    // Cada escenario reúne casos relacionados, sin quitar validaciones.
-    @Test fun scenario1() {
-        adminCanAssign()
-        regularUserCannotAssign()
-        anonymousCannotAssign()
+    @Test fun permissionsByRole() {
+        assertTrue(RolePermissions.canManageAssignments(user(UserRole.ADMIN)))
+        assertTrue(RolePermissions.canManageAssignments(user(UserRole.SUPERVISOR)))
+        assertFalse(RolePermissions.canManageAssignments(user(UserRole.EMPLOYEE)))
+        assertFalse(RolePermissions.canManageAssignments(user(UserRole.VIEWER)))
+        assertTrue(RolePermissions.canManageUsers(user(UserRole.ADMIN)))
+        assertFalse(RolePermissions.canManageUsers(user(UserRole.SUPERVISOR)))
+        assertTrue(RolePermissions.canRecordHours(user(UserRole.EMPLOYEE)))
+        assertFalse(RolePermissions.canRecordHours(user(UserRole.VIEWER)))
+        assertFalse(RolePermissions.canViewReports(null))
+        assertTrue(RolePermissions.canViewReports(user(UserRole.VIEWER)))
     }
 }

@@ -3,7 +3,7 @@
 <resources>
     <!-- [GUIA/DETALLE] Theme nativo base de Activity; Compose aplica DeepSourceTheme por separado. -->
     <style name="Theme.DeepSourceHoras" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ds_background</item>
+        <item name="android:windowBackground">@drawable/deepsource_launch_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

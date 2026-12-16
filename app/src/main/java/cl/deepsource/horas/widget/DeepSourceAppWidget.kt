@@ -101,8 +101,8 @@ class DeepSourceAppWidget : AppWidgetProvider() {
                         val wasOpen = prefs.getBoolean("picker_$widgetId", false)
                         edit.putBoolean("picker_$widgetId", !wasOpen).apply()
                     }
-                    ACTION_MODE_TIMER -> edit.putString("mode_$widgetId", "timer").apply()
-                    ACTION_MODE_MANUAL -> edit.putString("mode_$widgetId", "manual").apply()
+                    ACTION_MODE_TIMER -> edit.putString("mode_$widgetId", "timer").putBoolean("picker_$widgetId", false).commit()
+                    ACTION_MODE_MANUAL -> edit.putString("mode_$widgetId", "manual").putBoolean("picker_$widgetId", false).commit()
                     ACTION_NEXT_DIFFICULTY -> {
                         if (repository.activeTask.value == null || prefs.getString("mode_$widgetId", "timer") == "manual") {
                             val index = LEVELS.indexOf(selectedDifficulty(context, widgetId))
@@ -180,8 +180,8 @@ class DeepSourceAppWidget : AppWidgetProvider() {
         val estimate = task?.estimateMinutes ?: selectedTask?.estimateMinutes ?: 90
         val isManual = widgetPrefs(context).getString("mode_$id", "timer") == "manual"
         val manualMinutes = widgetPrefs(context).getInt("minutes_$id", 60).coerceIn(0, 1439)
-        val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 320)
-        val expanded = height >= 180
+        val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
+        val expanded = height >= 165
         val pickerOpen = widgetPrefs(context).getBoolean("picker_$id", false) && expanded
         val views = RemoteViews(context.packageName, R.layout.widget_deepsource)
         if (context.appContainer().authRepository.currentUser.value == null) {
@@ -191,7 +191,9 @@ class DeepSourceAppWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.tv_widget_selected_task, "Tu perfil se recuperará al ingresar")
             views.setViewVisibility(R.id.widget_tabs, View.GONE)
             views.setViewVisibility(R.id.widget_collection_container, View.GONE)
-            views.setViewVisibility(R.id.widget_expand_hint, View.GONE)
+            views.setViewVisibility(R.id.widget_compact_picker, View.GONE)
+            views.setViewVisibility(R.id.widget_summary_card, View.GONE)
+            views.setViewVisibility(R.id.widget_expand_hint, if (!expanded) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_timer_panel, View.GONE)
             views.setViewVisibility(R.id.widget_manual_panel, View.GONE)
             views.setViewVisibility(R.id.widget_action_add_task, View.GONE)
@@ -207,6 +209,9 @@ class DeepSourceAppWidget : AppWidgetProvider() {
             return
         }
         views.setViewVisibility(R.id.widget_open_logged_out, View.GONE)
+        // Al recuperar la sesión, restaurar explícitamente las pestañas ocultadas al salir.
+        // updateAppWidget puede conservar el estado de visibilidad del widget anterior.
+        views.setViewVisibility(R.id.widget_tabs, View.VISIBLE)
 
         views.setTextViewText(R.id.tv_widget_project_name,
             if (!isManual && task != null) task.projectName else
@@ -215,30 +220,56 @@ class DeepSourceAppWidget : AppWidgetProvider() {
             if (!isManual && task != null) task.taskName else
                 selectedTask?.name ?: "Sin tarea: añade una nueva")
         views.setTextViewText(R.id.tv_widget_badge,
-            when { task == null -> "● DISPONIBLE"; task.paused -> "● PAUSA"; else -> "● MIDIENDO" })
+            when { task == null -> "● DISPONIBLE"; task.paused -> "● PAUSA"; else -> "● EN CURSO" })
         views.setTextViewText(R.id.tv_widget_difficulty,
-            "Duración: ${estimate + (task?.extensionMinutes ?: 0)} min")
+            "Duración estimada: ${estimate + (task?.extensionMinutes ?: 0)} min")
         views.setTextViewText(R.id.tv_widget_task_status,
-            when { task == null -> "Elige una tarea de la lista";
-                task.paused -> "Pausada: ${task.taskName}"; else -> "En curso: ${task.taskName}" })
-        views.setViewVisibility(R.id.widget_manual_difficulty, View.GONE)
-        views.setTextViewText(R.id.widget_tab_timer, if (isManual) "⏱ Cronómetro" else "● Cronómetro")
-        views.setTextViewText(R.id.widget_tab_manual, if (isManual) "● Registrar" else "✎ Registrar")
-        views.setViewVisibility(R.id.widget_timer_panel, if (isManual) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widget_manual_panel, if (isManual && height >= 225) View.VISIBLE else View.GONE)
+            when {
+                isManual -> "Usa el registro manual para guardar horas con fecha exacta"
+                task == null -> "Selecciona una tarea y toca Iniciar para comenzar"
+                task.paused -> "La tarea está en pausa y puede reanudarse"
+                else -> "La tarea sigue en curso"
+            })
+        views.setViewVisibility(R.id.widget_manual_difficulty, if (isManual && expanded) View.VISIBLE else View.GONE)
+        // La pestaña verde y el panel visible se calculan desde el MISMO modo.
+        // Dos TextView por pestaña evitan que un launcher conserve un fondo anterior.
+        views.setViewVisibility(R.id.widget_tab_timer, if (!isManual) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_tab_timer_idle, if (isManual) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_tab_manual, if (isManual) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_tab_manual_idle, if (!isManual) View.VISIBLE else View.GONE)
+        // Con el selector desplegado se prioriza la lista: evita que las acciones se corten.
+        // Al escoger una tarea se restauran los controles del modo anterior.
+        views.setViewVisibility(R.id.widget_timer_panel, if (isManual || pickerOpen) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_manual_panel, if (isManual && !pickerOpen) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.widget_collection_container, if (pickerOpen) View.VISIBLE else View.GONE)
-        views.setTextViewText(R.id.widget_action_picker, if (pickerOpen) "▴ Cerrar selección" else "⌄ Cambiar proyecto o tarea")
+        views.setTextViewText(R.id.widget_action_picker, if (pickerOpen) "Cerrar" else "Cambiar")
         views.setViewVisibility(R.id.widget_action_picker, if (expanded) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.widget_expand_hint, if (expanded) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widget_action_add_task, if (height >= 295) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.tv_widget_task_status, if (height < 310) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widget_difficulty_row, View.GONE)
+        views.setViewVisibility(R.id.widget_compact_picker, if (expanded) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_expand_hint, if (!expanded) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_summary_card, if (expanded) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_action_add_task, if (expanded) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.tv_widget_task_status, if (expanded) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_difficulty_row, if (expanded) View.VISIBLE else View.GONE)
+        val showRunningClock = expanded && !isManual && !pickerOpen && task != null && !task.paused
+        val showStaticClock = expanded && !isManual && !pickerOpen && !showRunningClock
+        views.setViewVisibility(R.id.widget_chronometer, if (showRunningClock) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_elapsed_static, if (showStaticClock) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_action_open, if (expanded) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.widget_action_extend, if (task != null) View.VISIBLE else View.GONE)
         views.setTextViewText(R.id.widget_action_primary,
             when { task == null -> "▶ Iniciar"; task.paused -> "▶ Reanudar"; else -> "Ⅱ Pausar" })
-        val elapsed = task?.elapsedSeconds() ?: 0L
+        val elapsed = task?.elapsedSeconds()?.coerceAtLeast(0L) ?: 0L
+        // Un Chronometer puede conservar su conteo en algunos launchers aunque se
+        // haya detenido. Para el estado inactivo/pausado se muestra un TextView fijo.
+        val fixedTime = if (elapsed >= 3600L) {
+            String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                elapsed / 3600L, (elapsed % 3600L) / 60L, elapsed % 60L)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", elapsed / 60L, elapsed % 60L)
+        }
+        views.setTextViewText(R.id.widget_elapsed_static, fixedTime)
         views.setChronometer(R.id.widget_chronometer,
-            SystemClock.elapsedRealtime() - elapsed * 1000L, null, task != null && !task.paused)
+            SystemClock.elapsedRealtime() - elapsed * 1000L, null, showRunningClock)
 
         // Lista vertical real: todos los proyectos, más tareas del proyecto elegido.
         val adapterIntent = Intent(context, WidgetProjectTaskService::class.java).apply {
@@ -259,8 +290,9 @@ class DeepSourceAppWidget : AppWidgetProvider() {
         val commands = listOf(
             R.id.widget_action_picker to ACTION_PICKER,
             R.id.widget_tab_timer to ACTION_MODE_TIMER,
+            R.id.widget_tab_timer_idle to ACTION_MODE_TIMER,
             R.id.widget_tab_manual to ACTION_MODE_MANUAL,
-            
+            R.id.widget_tab_manual_idle to ACTION_MODE_MANUAL,
             R.id.widget_action_primary to if (task == null) ACTION_START else ACTION_TOGGLE,
             R.id.widget_action_extend to ACTION_EXTEND,
         )
@@ -276,6 +308,13 @@ class DeepSourceAppWidget : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_action_manual_entry,
             PendingIntent.getActivity(context, prefix + 24, manualIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        val compactSelector = Intent(context, WidgetQuickSelectorActivity::class.java).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            data = Uri.parse("deepsource://widget/select/$id")
+        }
+        views.setOnClickPendingIntent(R.id.widget_compact_picker,
+            PendingIntent.getActivity(context, prefix + 26, compactSelector,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         // Finalizar abre directamente la pantalla de revisión y Guardar registro,
         // nunca persiste el trabajo sin la confirmación del usuario.
         val finishIntent = Intent(context, MainActivity::class.java).apply {
@@ -287,7 +326,7 @@ class DeepSourceAppWidget : AppWidgetProvider() {
             PendingIntent.getActivity(context, prefix + 25, finishIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         views.setViewVisibility(R.id.widget_action_finish,
-            if (!isManual && task != null) View.VISIBLE else View.GONE)
+            if (!isManual && task != null && expanded) View.VISIBLE else View.GONE)
         // Crear una tarea requiere teclado: abre un diálogo mínimo, con proyecto preseleccionado.
         val addIntent = Intent(context, WidgetNewTaskActivity::class.java).apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -297,15 +336,16 @@ class DeepSourceAppWidget : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_action_add_task,
             PendingIntent.getActivity(context, prefix + 22, addIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        views.setOnClickPendingIntent(R.id.widget_action_open,
-            PendingIntent.getActivity(context, prefix + 23,
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    data = Uri.parse("deepsource://widget/open/$id")
-                }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        val openAppIntent = PendingIntent.getActivity(context, prefix + 23,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                data = Uri.parse("deepsource://widget/open/$id")
+            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        views.setOnClickPendingIntent(R.id.widget_action_open, openAppIntent)
+        views.setOnClickPendingIntent(R.id.widget_brand_logo, openAppIntent)
 
         manager.updateAppWidget(id, views)
-        if (expanded) manager.notifyAppWidgetViewDataChanged(id, R.id.widget_project_task_list)
+        if (expanded || pickerOpen) manager.notifyAppWidgetViewDataChanged(id, R.id.widget_project_task_list)
     }
 
     private fun broadcast(context: Context, id: Int, requestCode: Int, actionValue: String): PendingIntent {

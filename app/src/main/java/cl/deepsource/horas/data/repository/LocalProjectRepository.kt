@@ -35,7 +35,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 // LocalProjectRepository: Repositorio local: guarda proyectos, tareas y horas en SharedPreferences.
-class LocalProjectRepository(private val context: Context) : ProjectRepository {
+class LocalProjectRepository(private val context: Context, private val auth: cl.deepsource.horas.feature.auth.domain.AuthRepository) : ProjectRepository {
+    private fun canRecord() = cl.deepsource.horas.feature.auth.domain.RolePermissions.canRecordHours(auth.currentUser.value)
+    private fun canManage() = cl.deepsource.horas.feature.auth.domain.RolePermissions.canManageAssignments(auth.currentUser.value)
+    private fun denied() = IllegalStateException("Tu rol no permite esta operación")
 
     private val prefs: SharedPreferences =
         // Archivo de preferencias privado de la app; NO es una base de datos SQL/Room.
@@ -99,7 +102,12 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
                 val deletedProjects = prefs.getStringSet("pending_deleted_projects", emptySet()).orEmpty().toSet()
                 for (id in deletedProjects) {
                     val remote = RemoteApi.projects.projects().firstOrNull { (it.clientId ?: "servidor-${it.id}") == id }
-                    if (remote?.id != null) RemoteApi.projects.deleteProject(remote.id)
+                    if (remote?.id != null) {
+                        for (log in RemoteApi.hours.hours().filter { it.projectId == remote.id }) {
+                            log.id?.let { RemoteApi.hours.deleteHours(it) }
+                        }
+                        RemoteApi.projects.deleteProject(remote.id)
+                    }
                     prefs.edit().putStringSet("pending_deleted_projects",
                         prefs.getStringSet("pending_deleted_projects", emptySet()).orEmpty().minus(id)).apply()
                 }
@@ -264,6 +272,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
 
     // createProject: Valida nombre, crea ID UUID y proyecto nuevo, lo selecciona y lo persiste.
     override suspend fun createProject(name: String, description: String): Result<Project> {
+        if (!canManage()) return Result.failure(denied())
         val cleanName = name.trim()
         val problem = HomeFormValidator.projectName(cleanName) ?: HomeFormValidator.description(description)
         if (problem != null) return Result.failure(IllegalArgumentException(problem))
@@ -300,6 +309,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
         projectId: String, taskName: String, difficulty: String,
         estimateMinutes: Int, demoReminder: Boolean,
     ): Result<WorkTask> {
+        if (!canRecord()) return Result.failure(denied())
         val taskProblem = HomeFormValidator.taskName(taskName)
         if (estimateMinutes !in 1..1440) {
             return Result.failure(IllegalArgumentException("Duración estimada no válida"))
@@ -333,6 +343,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
 
     // toggleTaskPause: Pausa acumulando segundos o reanuda desde el instante actual; no pierde el tiempo anterior.
     override suspend fun toggleTaskPause(): Result<WorkTask> {
+        if (!canRecord()) return Result.failure(denied())
         val task = _activeTask.value ?: return Result.failure(IllegalStateException("No hay una tarea para aplazar"))
         val now = System.currentTimeMillis()
         // Si estaba en pausa, vuelve a correr; si corría, acumula segundos y pausa.
@@ -344,6 +355,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
 
     // +30 min: actualiza la estimación límite, no suma trabajo no realizado.
     override suspend fun extendActiveTask(minutes: Int): Result<WorkTask> {
+        if (!canRecord()) return Result.failure(denied())
         if (minutes !in 1..240) return Result.failure(IllegalArgumentException("Extensión fuera de rango"))
         val task = _activeTask.value ?: return Result.failure(IllegalStateException("No hay tarea activa"))
         val updated = TimerRules.extend(task, minutes, System.currentTimeMillis())
@@ -355,6 +367,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
     // stopActiveTask: Calcula tiempo transcurrido, crea TimeLog, quita tarea activa y guarda.
     // Guardar registro llama a este método con la nota del usuario.
     override suspend fun stopActiveTask(note: String): Result<TimeLog?> {
+        if (!canRecord()) return Result.failure(denied())
         val task = _activeTask.value ?: return Result.success(null)
         val elapsedSeconds = TimerRules.elapsedSeconds(task, System.currentTimeMillis())
         // Historial nuevo guarda segundos reales; minutos es la compatibilidad con Home.
@@ -386,6 +399,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
         projectId: String, durationMinutes: Long, note: String,
         taskName: String, difficulty: String, timestampEpochMs: Long,
     ): Result<TimeLog> {
+        if (!canRecord()) return Result.failure(denied())
         RegistrationRules.validateManual(durationMinutes, note)?.let { problem ->
             return Result.failure(IllegalArgumentException(problem))
         }
@@ -414,6 +428,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
 
     // deleteProject: Elimina proyecto, su foto, sus horas y cualquier tarea activa asociada; actualiza selección.
     override suspend fun deleteProject(projectId: String) {
+        check(cl.deepsource.horas.feature.auth.domain.RolePermissions.canManageUsers(auth.currentUser.value)) { "Solo administrador" }
         // Primero solicitamos el borrado a Spring Boot; si no hay red mantenemos la operación local.
         val pending = prefs.getStringSet("pending_deleted_projects", emptySet()).orEmpty().plus(projectId)
         val pendingTasks = prefs.getStringSet("pending_deleted_tasks", emptySet()).orEmpty() +
@@ -442,6 +457,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
         employeeId: String, projectId: String, taskName: String,
         difficulty: String, estimateMinutes: Int,
     ): Result<TaskAssignment> {
+        if (!canManage()) return Result.failure(denied())
         val member = WorkflowDefaults.members.firstOrNull { it.id == employeeId }
             ?: return Result.failure(IllegalArgumentException("Empleado no válido"))
         val project = _projects.value.firstOrNull { it.id == projectId }
@@ -469,6 +485,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
     }
 
     override suspend fun addProjectTask(projectId: String, name: String, estimateMinutes: Int): Result<ProjectTask> {
+        if (!canManage()) return Result.failure(denied())
         if (estimateMinutes !in 1..1440)
             return Result.failure(IllegalArgumentException("La duración debe estar entre 1 y 1440 minutos"))
         if (_projects.value.none { it.id == projectId }) return Result.failure(IllegalArgumentException("Proyecto no encontrado"))
@@ -485,6 +502,7 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
     }
 
     override suspend fun deleteProjectTask(taskId: String): Result<Unit> {
+        if (!canManage()) return Result.failure(denied())
         val pending = prefs.getStringSet("pending_deleted_tasks", emptySet()).orEmpty().plus(taskId)
         prefs.edit().putStringSet("pending_deleted_tasks", pending).apply()
         if (_projectTasks.value.none { it.id == taskId }) return Result.failure(IllegalArgumentException("Tarea no encontrada"))
@@ -492,6 +510,60 @@ class LocalProjectRepository(private val context: Context) : ProjectRepository {
         saveData()
         syncLater()
         return Result.success(Unit)
+    }
+
+    // Las ediciones requieren confirmación del servidor. Sin red no se modifica la copia local.
+    private suspend fun confirmedChange(action: suspend () -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
+        syncLock.withLock {
+            try { action(); saveData(); Result.success(Unit) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Result.failure(e) }
+        }
+    }
+
+    override suspend fun updateProject(projectId: String, name: String, description: String): Result<Unit> = confirmedChange {
+        check(canManage()) { "Tu rol no permite esta operación" }
+        val clean = name.trim()
+        val error = HomeFormValidator.projectName(clean) ?: HomeFormValidator.description(description)
+        require(error == null) { error.orEmpty() }
+        val old = requireNotNull(_projects.value.find { it.id == projectId }) { "Proyecto no encontrado" }
+        val remote = requireNotNull(RemoteApi.projects.projects().find { (it.clientId ?: "servidor-${it.id}") == projectId }) { "Sincroniza el proyecto primero" }
+        RemoteApi.projects.updateProject(requireNotNull(remote.id), remote.copy(name = clean, description = description.trim()))
+        val updated = old.copy(name = clean, description = description.trim())
+        _projects.value = _projects.value.map { if (it.id == projectId) updated else it }
+        if (_currentProject.value?.id == projectId) _currentProject.value = updated
+    }
+
+    override suspend fun updateProjectTask(taskId: String, name: String, estimateMinutes: Int): Result<Unit> = confirmedChange {
+        check(canManage()) { "Tu rol no permite esta operación" }
+        val clean = name.trim()
+        val problem = ProjectTaskRules.validate(clean, estimateMinutes)
+        require(problem == null) { problem.orEmpty() }
+        val old = requireNotNull(_projectTasks.value.find { it.id == taskId }) { "Tarea no encontrada" }
+        require(!ProjectTaskRules.alreadyExists(old.projectId, clean, _projectTasks.value.filterNot { it.id == taskId })) { "La tarea ya existe" }
+        require(_activeTask.value?.let { it.projectId == old.projectId && it.taskName == old.name } != true) { "Finaliza la tarea activa primero" }
+        val remote = requireNotNull(RemoteApi.projects.tasks().find { (it.clientId ?: "tarea-servidor-${it.id}") == taskId }) { "Sincroniza la tarea primero" }
+        RemoteApi.projects.updateTask(requireNotNull(remote.id), remote.copy(name = clean, estimateMinutes = estimateMinutes))
+        _projectTasks.value = _projectTasks.value.map { if (it.id == taskId) old.copy(name = clean, estimateMinutes = estimateMinutes) else it }
+    }
+
+    override suspend fun updateHours(logId: String, minutes: Long, note: String): Result<Unit> = confirmedChange {
+        check(canManage()) { "Tu rol no permite esta operación" }
+        require(minutes in 1L..1439L && note.length <= 500) { "Duración entre 1 y 1439 minutos; comentario máximo 500 caracteres" }
+        val old = requireNotNull(_timeLogs.value.find { it.id == logId }) { "Registro no encontrado" }
+        val remote = requireNotNull(RemoteApi.hours.hours().find { (it.clientId ?: "horas-servidor-${it.id}") == logId }) { "Sincroniza las horas primero" }
+        val updated = old.copy(durationMinutes = minutes, durationSeconds = minutes * 60, note = note.trim())
+        RemoteApi.hours.updateHours(requireNotNull(remote.id), remote.copy(durationMinutes = minutes, durationSeconds = minutes * 60, note = note.trim()))
+        _timeLogs.value = _timeLogs.value.map { if (it.id == logId) updated else it }
+    }
+
+    override suspend fun deleteHours(logId: String): Result<Unit> = confirmedChange {
+        check(canManage()) { "Tu rol no permite esta operación" }
+        require(_timeLogs.value.any { it.id == logId }) { "Registro no encontrado" }
+        val remote = requireNotNull(RemoteApi.hours.hours().find { (it.clientId ?: "horas-servidor-${it.id}") == logId }) { "Sincroniza las horas primero" }
+        RemoteApi.hours.deleteHours(requireNotNull(remote.id))
+        _timeLogs.value = _timeLogs.value.filterNot { it.id == logId }
+        cl.deepsource.horas.core.nativefeatures.RecordEvidenceStore(context).remove(logId)
     }
 
     private fun serializeProjectTask(t: ProjectTask) =

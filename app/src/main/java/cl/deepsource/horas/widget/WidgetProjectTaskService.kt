@@ -63,16 +63,16 @@ private class ProjectTaskFactory(private val context: Context, private val widge
             projects, repository.currentProject.value?.id)
         val tasks = repository.projectTasks.value.filter { it.projectId == selected?.id }
         val selectedTask = DeepSourceAppWidget.selectedTask(context, widgetId, tasks)
-        val rows = mutableListOf(WidgetRow("PROYECTOS · desplaza para elegir"))
-        if (projects.isEmpty()) rows.add(WidgetRow("Crea tu primer proyecto en DeepSource"))
+        val rows = mutableListOf(WidgetRow("PROYECTOS DISPONIBLES"))
+        if (projects.isEmpty()) rows.add(WidgetRow("Crea tu primer proyecto en la app"))
         projects.forEach {
-            rows.add(WidgetRow(if (it.id == selected?.id) "✓ ${it.name}" else "▸ ${it.name}",
+            rows.add(WidgetRow(if (it.id == selected?.id) "✓ Proyecto · ${it.name}" else "Proyecto · ${it.name}",
                 "project", it.id, it.id == selected?.id))
         }
-        rows.add(WidgetRow("TAREAS · ${selected?.name ?: "sin proyecto"}"))
-        if (tasks.isEmpty()) rows.add(WidgetRow("Pulsa Nueva tarea debajo"))
+        rows.add(WidgetRow("TAREAS DEL PROYECTO · ${selected?.name ?: "sin proyecto"}"))
+        if (tasks.isEmpty()) rows.add(WidgetRow("Añade una tarea si este proyecto aún no tiene"))
         tasks.forEach {
-            rows.add(WidgetRow(if (it.id == selectedTask?.id) "✓ ${it.name}" else "○ ${it.name}",
+            rows.add(WidgetRow(if (it.id == selectedTask?.id) "✓ Tarea · ${it.name}" else "Tarea · ${it.name}",
                 "task", it.id, it.id == selectedTask?.id))
         }
         items = rows

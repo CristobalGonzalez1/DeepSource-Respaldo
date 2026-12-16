@@ -64,6 +64,11 @@ class RecordEvidenceStore(private val context: Context) {
         true
     }.getOrDefault(false)
 
+    fun remove(recordId: String) {
+        runCatching { fileFor(recordId).delete() }
+        preferences.edit().remove("name_$recordId").remove("mime_$recordId").apply()
+    }
+
     fun get(recordId: String): Evidence? {
         val file = runCatching { fileFor(recordId) }.getOrNull()?.takeIf { it.isFile } ?: return null
         return Evidence(preferences.getString("name_$recordId", "Archivo") ?: "Archivo",

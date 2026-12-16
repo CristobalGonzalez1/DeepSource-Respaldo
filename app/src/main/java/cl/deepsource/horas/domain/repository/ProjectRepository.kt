@@ -19,6 +19,10 @@ interface ProjectRepository {
     val projectTasks: StateFlow<List<ProjectTask>>
     suspend fun addProjectTask(projectId: String, name: String, estimateMinutes: Int = 90): Result<ProjectTask>
     suspend fun deleteProjectTask(taskId: String): Result<Unit>
+    suspend fun updateProject(projectId: String, name: String, description: String): Result<Unit>
+    suspend fun updateProjectTask(taskId: String, name: String, estimateMinutes: Int): Result<Unit>
+    suspend fun updateHours(logId: String, minutes: Long, note: String): Result<Unit>
+    suspend fun deleteHours(logId: String): Result<Unit>
 
     // createProject: Contrato para crear proyecto validado.
     suspend fun createProject(name: String, description: String = ""): Result<Project>

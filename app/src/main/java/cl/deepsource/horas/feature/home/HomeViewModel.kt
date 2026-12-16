@@ -110,8 +110,8 @@ class HomeViewModel(
             currentDateString = dateStr,
             userName = uName,
             userEmail = uEmail,
-            userRole = if (snapshot.user?.role == cl.deepsource.horas.feature.auth.domain.UserRole.ADMIN)
-                "Administrador (modo demostración)" else "Usuario normal",
+            userRole = snapshot.user?.role?.let(cl.deepsource.horas.feature.auth.domain.RolePermissions::label)
+                ?: "Sin sesión",
             message = msg,
         )
     }.stateIn(
@@ -124,6 +124,9 @@ class HomeViewModel(
 
     // createProject: Valida y crea proyecto mediante el repositorio; reporta errores al Home.
     fun createProject(name: String, description: String = "") {
+        if (!cl.deepsource.horas.feature.auth.domain.RolePermissions.canManageAssignments(authRepository.currentUser.value)) {
+            uiMessage.value = "Solo supervisor o administrador puede crear proyectos"; return
+        }
         // Valida antes de lanzar la operación en el repositorio.
         val problem = HomeFormValidator.projectName(name) ?: HomeFormValidator.description(description)
         if (problem != null) { uiMessage.value = problem; return }
@@ -146,6 +149,9 @@ class HomeViewModel(
 
     // deleteProject: Borra el proyecto y presenta mensaje de confirmación.
     fun deleteProject(projectId: String) {
+        if (!cl.deepsource.horas.feature.auth.domain.RolePermissions.canManageUsers(authRepository.currentUser.value)) {
+            uiMessage.value = "Solo administrador puede eliminar proyectos"; return
+        }
         viewModelScope.launch {
             // Ejecuta eliminación definitiva de datos del proyecto.
             projectRepository.deleteProject(projectId)
@@ -155,6 +161,9 @@ class HomeViewModel(
 
     // startTask: Valida e inicia cronómetro, notificando al usuario si se confirma.
     fun startTask(projectId: String, taskName: String = "Tarea en curso") {
+        if (!cl.deepsource.horas.feature.auth.domain.RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            uiMessage.value = "Tu rol es solo lectura"; return
+        }
         val problem = HomeFormValidator.selectedProject(projectId) ?: HomeFormValidator.taskName(taskName)
         if (problem != null) { uiMessage.value = problem; return }
         viewModelScope.launch {
@@ -188,6 +197,9 @@ class HomeViewModel(
 
     // stopActiveTask: Finaliza tarea, persiste tiempo y envía notificación local.
     fun stopActiveTask() {
+        if (!cl.deepsource.horas.feature.auth.domain.RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            uiMessage.value = "Tu rol es solo lectura"; return
+        }
         viewModelScope.launch {
             // Transforma tarea activa en TimeLog, guardando el resultado.
             projectRepository.stopActiveTask().onSuccess { log ->
@@ -199,6 +211,9 @@ class HomeViewModel(
 
     // logHours: Valida duración (1..1439 min) y solicita registro manual al repositorio.
     fun logHours(projectId: String, durationMinutes: Long, note: String = "") {
+        if (!cl.deepsource.horas.feature.auth.domain.RolePermissions.canRecordHours(authRepository.currentUser.value)) {
+            uiMessage.value = "Tu rol es solo lectura"; return
+        }
         val problem = HomeFormValidator.selectedProject(projectId) ?: HomeFormValidator.note(note)
         if (problem != null || durationMinutes !in 1..1439) { uiMessage.value = problem ?: "Duración fuera de rango"; return }
         viewModelScope.launch {

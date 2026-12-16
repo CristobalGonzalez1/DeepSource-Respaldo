@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,6 +84,19 @@ fun RequestAccessRoute(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
         )
 
+        DsTextField(
+            value = state.password,
+            onValueChange = viewModel::onPasswordChange,
+            label = "Contraseña para cuenta local (mínimo 8 caracteres)",
+            enabled = !state.isLoading,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            visualTransformation = PasswordVisualTransformation(),
+        )
+        state.passwordError?.let { Text(it, color = DsError) }
+        if (state.password.isNotEmpty() && state.password.length < 8) {
+            Text("La contraseña debe tener al menos 8 caracteres", color = DsError)
+        }
+        Text("Registro local de demostración: la cuenta se crea en este dispositivo y tendrá rol Colaborador. No se envía correo.", color = DsTextMuted)
         Column {
             Text(stringResource(R.string.field_project).uppercase(), style = MaterialTheme.typography.labelSmall, color = DsTextMuted)
             Spacer(Modifier.height(8.dp))
@@ -135,7 +149,7 @@ fun RequestAccessRoute(
             loading = state.isLoading,
         )
         state.sentTo?.let {
-            Text(stringResource(R.string.request_sent, it), color = DsSuccess, style = MaterialTheme.typography.bodyMedium)
+            Text("Cuenta local creada para $it. Vuelve al login para iniciar sesión.", color = DsSuccess, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

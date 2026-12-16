@@ -26,6 +26,8 @@ data class RequestAccessUiState(
     val fullName: String = "",
     val email: String = "",
     val project: String = AvailableProjects.first(),
+    val password: String = "",
+    val passwordError: String? = null,
     @StringRes val nameError: Int? = null,
     @StringRes val emailError: Int? = null,
     @StringRes val generalError: Int? = null,
@@ -44,6 +46,7 @@ class RequestAccessViewModel(private val authRepository: AuthRepository) : ViewM
     // onEmailChange: Actualiza correo de solicitante.
     fun onEmailChange(v: String) = _state.update { it.copy(email = v, emailError = null, sentTo = null) }
     // onProjectChange: Selecciona opción del menú local de proyectos.
+    fun onPasswordChange(v: String) = _state.update { it.copy(password = v, passwordError = null, sentTo = null) }
     fun onProjectChange(v: String) = _state.update { it.copy(project = v, sentTo = null) }
 
     // onSubmit: Valida nombre/correo y llama al envío simulado: no existe API remota.
@@ -52,18 +55,18 @@ class RequestAccessViewModel(private val authRepository: AuthRepository) : ViewM
         if (current.isLoading) return
         val nameError = Validators.required(current.fullName)
         val emailError = Validators.email(current.email)
-        if (nameError != null || emailError != null) {
-            _state.update { it.copy(nameError = nameError, emailError = emailError) }
+        if (nameError != null || emailError != null || current.password.length < 8) {
+            _state.update { it.copy(nameError = nameError, emailError = emailError, passwordError = if (current.password.length < 8) "Mínimo 8 caracteres" else null) }
             return
         }
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, generalError = null) }
             // Construye objeto de dominio a partir del formulario.
-            val request = AccessRequest(current.fullName.trim(), current.email.trim(), current.project)
+            val request = AccessRequest(current.fullName.trim(), current.email.trim(), current.project, current.password)
             // Llama a función demo: no envía correo ni registro a backend.
             authRepository.requestAccess(request)
                 .onSuccess { _state.update { s -> s.copy(sentTo = request.email) } }
-                .onFailure { _state.update { s -> s.copy(generalError = R.string.error_generic) } }
+                .onFailure { _state.update { s -> s.copy(passwordError = it.message ?: "No se pudo crear la cuenta") } }
             _state.update { it.copy(isLoading = false) }
         }
     }

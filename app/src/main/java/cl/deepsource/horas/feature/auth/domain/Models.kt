@@ -1,7 +1,7 @@
 package cl.deepsource.horas.feature.auth.domain
 
 /** [V5/ROLES] Roles locales de demostración. Autorización real requeriría backend. */
-enum class UserRole { NORMAL, ADMIN }
+enum class UserRole { NORMAL, ADMIN, SUPERVISOR, EMPLOYEE, VIEWER }
 
 // User: Identidad mostrada en el Home.
 data class User(
@@ -27,6 +27,7 @@ data class AccessRequest(
     val fullName: String,
     val email: String,
     val project: String,
+    val password: String = "",
 )
 
 // GoogleSignInResult: Resultado tipado del intento Google: éxito, cancelación o error.

@@ -12,9 +12,13 @@ interface AuthRepository {
     /** Intercambia el idToken de Google por una sesión de DeepSource (validación en el backend). */
     suspend fun signInWithGoogle(account: GoogleAccount): Result<User>
 
-    suspend fun sendPasswordReset(email: String): Result<Unit>
+    suspend fun generateRecoveryCode(password: String): Result<String>
+
+    suspend fun resetPassword(email: String, code: String, password: String): Result<Unit>
 
     suspend fun requestAccess(request: AccessRequest): Result<Unit>
+
+    suspend fun updateProfile(displayName: String): Result<User>
 
     fun signOut()
 }

@@ -7,6 +7,14 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+// La clave privada NUNCA se entrega en el repositorio. El equipo configura
+// estas variables en su computadora para generar el APK firmado de la EFT.
+val eftKeystore = providers.environmentVariable("DEEPSOURCE_KEYSTORE_PATH").orNull
+val eftStorePassword = providers.environmentVariable("DEEPSOURCE_STORE_PASSWORD").orNull
+val eftKeyAlias = providers.environmentVariable("DEEPSOURCE_KEY_ALIAS").orNull
+val eftKeyPassword = providers.environmentVariable("DEEPSOURCE_KEY_PASSWORD").orNull
+val eftSigningReady = listOf(eftKeystore, eftStorePassword, eftKeyAlias, eftKeyPassword).all { !it.isNullOrBlank() }
+
 android {
     namespace = "cl.deepsource.horas"
     compileSdk = 35
@@ -14,8 +22,8 @@ android {
         applicationId = "cl.deepsource.horas"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.15"
+        versionCode = 26
+        versionName = "1.26-RecoverySigning"
         val googleClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").getOrElse("")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleClientId\"")
         // Configurable from gradle.properties or -PAPI_BASE_URL=...
@@ -24,9 +32,22 @@ android {
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
         buildConfigField("String", "HOURS_BASE_URL", "\"$hoursBase\"")
     }
+    signingConfigs {
+        if (eftSigningReady) {
+            create("eftRelease") {
+                storeFile = file(eftKeystore!!)
+                storePassword = eftStorePassword
+                keyAlias = eftKeyAlias
+                keyPassword = eftKeyPassword
+            }
+        }
+    }
     buildTypes {
         debug { enableUnitTestCoverage = true }
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (eftSigningReady) signingConfig = signingConfigs.getByName("eftRelease")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -67,7 +88,8 @@ dependencies {
 val logicCoverageIncludes = listOf(
     "cl/deepsource/horas/core/validation/**",
     "cl/deepsource/horas/domain/logic/**",
-    "cl/deepsource/horas/feature/auth/domain/RolePermissions*"
+    "cl/deepsource/horas/feature/auth/domain/RolePermissions*",
+    "cl/deepsource/horas/feature/auth/domain/RecoveryRules*"
 )
 
 tasks.register<JacocoReport>("businessLogicCoverageReport") {
